@@ -94,6 +94,8 @@
       allocate (sol_msm(soil(jj)%nly), source = 0.)    
       allocate (sol_msn(soil(jj)%nly), source = 0.)    
       allocate (frac_dep(soil(jj)%nly),source = 0.) 
+      !! mix_org%rsd stays allocated when dtil <= 0 (deallocate is inside if (dtil > 0.)): free it first
+      if (allocated(mix_org%rsd)) deallocate (mix_org%rsd)
       allocate (mix_org%rsd(pcom(jj)%npl))  
       mix_org%rsd(:) = orgz   
 
