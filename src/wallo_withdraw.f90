@@ -38,7 +38,10 @@
       
       !! set the duty or compensation for the POD - if compensation, then duty is umet duty for the POU
       if (wallo_comp == "y") then
-        wdraw_max = pou(pou_num)%pod(pod_num)%duty - poud_met(pou_num)%pod(pod_num)%deliv
+        !! paddy-wallo fix (comp): a compensating POD supplies what the POU still lacks (total duty
+        !! minus total delivery), as the comment above says. 62.0.1 used this POD's own duty minus its
+        !! own delivery, which is 0 for a backup POD (frac 0), so compensation never delivered water.
+        wdraw_max = poud_met(pou_num)%duty_tot%duty - poud_met(pou_num)%duty_tot%deliv
       else
         wdraw_max = pou(pou_num)%pod(pod_num)%duty
       end if
