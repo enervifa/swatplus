@@ -2,6 +2,8 @@
 !! Modified by Eliana (The University of Sydney), 2026-12-08: paddy <-> water allocation bridge v0.12
 !! (changes commented 'paddy-wallo' or 'w620'; full diff in git history).
 !! Original: SWAT+ 62.0.1, https://github.com/swat-model/swatplus, GNU LGPL 2.1.
+!!  The bridge aims to: If an HRU is in an irrigation POU (pw_served(j)), the action only states a demand in m³,
+!! and the water comes only from the POD through paddy_wallo_distribute. HRUs that aren't in a POU are not changed
 !! ----------------------------------------------------------------------------
       subroutine actions (ob_cur, ob_num, idtbl)
       use conditional_module
@@ -142,9 +144,9 @@
               hru(j)%irr_hmin = d_tbl%act(iac)%const2 !mm threshold ponding depth for irrigation
               
               !! paddy-wallo bridge (H4): count water already delivered today without
-              !! changing the pond state (was: wet_ob(j)%depth = depth + applied/1000)
+              !! changing the pond state (was: wet_ob(j)%depth = depth + applied/1000) used only to compute the deficit
               pw_depth_mm = wet_ob(j)%depth * 1000. + irrig(j)%applied !mm irrigation by wro already happend for today Jaehak 2023
-
+																		
               if (pw_depth_mm < hru(j)%irr_hmin) then
                 irrig(j)%demand = max(0.,d_tbl%act(iac)%const - pw_depth_mm) * hru(j)%area_ha * 10.       ! m3 = mm * ha * 10.
               else
