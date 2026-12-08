@@ -1,3 +1,5 @@
+> **Fork note:** this fork adds a paddy rice <-> water allocation bridge (branch `paddy-wallo`, see [paddy_wallo/README.md](paddy_wallo/README.md)). It is not part of the official SWAT+; the official code is at https://github.com/swat-model/swatplus.
+
 [![Release](https://img.shields.io/github/release/swat-model/swatplus.svg?style=flat-square)](https://github.com/swat-model/swatplus/releases)
 
 # SWAT+
