@@ -1,3 +1,8 @@
+!! ----------------------------------------------------------------------------
+!! Modified by Eliana (The University of Sydney), 2026-12-08: paddy <-> water allocation bridge v0.12
+!! (changes commented 'paddy-wallo' or 'w620'; full diff in git history).
+!! Original: SWAT+ 62.0.1, https://github.com/swat-model/swatplus, GNU LGPL 2.1.
+!! ----------------------------------------------------------------------------
       subroutine mgt_sched (isched)
 
       use plant_data_module
@@ -18,6 +23,7 @@
       use reservoir_module
       use maximum_data_module
       use aquifer_module
+      use paddy_wallo_module, only : pw_on, pw_served
       
       implicit none
       
@@ -358,6 +364,12 @@
           case ("irrm")  !! date scheduled irrigation operation
             ipl = 1
             irrop = mgt%op1                        !irrigation amount (mm) from irr.ops data base
+            !! paddy-wallo bridge: a dated irrigation does not go through water allocation
+            if (pw_on) then
+              if (pw_served(j)) write (9001,*) "hru", j, ": scheduled irrigation (irrm) ",    &
+                trim(irrop_db(irrop)%name), " is applied from an unlimited source, not from", &
+                " water allocation - use an irr_demand / irrigate decision table instead"
+            end if
             irrig(j)%applied = irrop_db(irrop)%amt_mm * irrop_db(irrop)%eff * (1. - irrop_db(irrop)%surq)
             irrig(j)%runoff = irrop_db(irrop)%amt_mm * irrop_db(irrop)%surq
             pcom(j)%days_irr = 1            ! reset days since last irrigation
@@ -528,6 +540,23 @@
           case ("irrp")  !! continuous irrigation to maintain surface ponding in rice fields Jaehak 2022
             hru(j)%irr_src = mgt%op_plant                   !irrigation source: cha; res; aqu; or unlim                                                 
             hru(j)%irr_isc = mgt%op3                        !irrigation source object ID: cha; res; aqu; or unlim
+            !! paddy-wallo bridge (H8): op3 is ALSO the target ponding depth below.
+            !! An HRU served by water allocation takes its source from the POD instead.
+            if (pw_on) then
+              if (pw_served(j)) then
+                hru(j)%irr_src = "wallo"
+                hru(j)%irr_isc = 0
+              end if
+            end if
+            if (mgt%op3 > 0 .and. (hru(j)%irr_src == "res" .or. hru(j)%irr_src == "cha" .or.   &
+                                   hru(j)%irr_src == "sdc" .or. hru(j)%irr_src == "aqu")) then
+              write (9001,*) "irrp hru", j, ": op3 =", mgt%op3, " is used as both the source id",  &
+                             " and the target ponding depth (mm)"
+            end if
+            if (mgt%op3 == 0 .and. irrop_db(mgt%op1)%amt_mm > 0.) then
+              write (9001,*) "irrp hru", j, ": op3 = 0 switches paddy irrigation OFF;",              &
+                             " use op3 < 0 to take the depth from irr.ops (", trim(mgt%op_char), ")"
+            end if
             irrig(j)%eff = irrop_db(mgt%op1)%eff
             irrig(j)%frac_surq = irrop_db(mgt%op1)%surq
             irrig(j)%salt = irrop_db(mgt%op1)%salt  !ppm salt  Jaehak 2023

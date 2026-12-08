@@ -1,3 +1,8 @@
+!! ----------------------------------------------------------------------------
+!! Modified by Eliana (The University of Sydney), 2026-12-08: paddy <-> water allocation bridge v0.12
+!! (changes commented 'paddy-wallo' or 'w620'; full diff in git history).
+!! Original: SWAT+ 62.0.1, https://github.com/swat-model/swatplus, GNU LGPL 2.1.
+!! ----------------------------------------------------------------------------
       subroutine wallo_withdraw (ipod, ipou)
       
       use water_allocation_module
@@ -25,19 +30,22 @@
       !! POD (source) object number from POD object
       j = pod(ipod)%typ_num
       
+      !! POD number from delivery object, pou number from loop in wallo_control
+      !! paddy-wallo bridge (H6b): ipou is this POU's POSITION in pod(ipod)%pou(:);
+      !! look up the POU number and the POD's position in that POU before using them
+      pod_num = pod(ipod)%pou(ipou)%pod_num
+      pou_num = pod(ipod)%pou(ipou)%num
+      
       !! set the duty or compensation for the POD - if compensation, then duty is umet duty for the POU
       if (wallo_comp == "y") then
-        wdraw_max = pou(ipou)%pod(ipod)%duty - poud_met(ipou)%pod(ipod)%deliv
+        wdraw_max = pou(pou_num)%pod(pod_num)%duty - poud_met(pou_num)%pod(pod_num)%deliv
       else
-        wdraw_max = pou(ipou)%pod(ipod)%duty
+        wdraw_max = pou(pou_num)%pod(pod_num)%duty
       end if
+      wdraw_max = max(0., wdraw_max)
       
       !! zero out the withdrawal for the POD
       outflo_om = hz
-      
-      !! POD number from delivery object, pou number from loop in wallo_control
-      pod_num = pod(ipod)%pou(ipou)%pod_num
-      pou_num = pod(ipod)%pou(ipou)%num
       
       !! check minimum storage/flow limits and withdraw water from each POD
       select case (pod(ipod)%typ)
@@ -45,7 +53,8 @@
       !! unlimited source - unlimited water, no constituents, no minimum storage/flow limits
       case ("unl")
         outflo_om = hz
-        outflo_om%flo = pou(pou_num)%pod(pod_num)%frac * wdraw_max
+        !! paddy-wallo bridge (H6b): duty already includes the POD fraction (was frac * duty)
+        outflo_om%flo = wdraw_max
         
       !! outside the basin source
       case ("osrc")
@@ -111,15 +120,16 @@
       case ("aqu") 
         if (aqu_d(j)%dep_wt < pou(pou_num)%pod(pod_num)%const_min) then
           !! only have flow, no3, and minp(solp) for aquifer
-          rto =  (wdraw_max / (10. * aqu_prm(j)%area_ha)) / aqu_d(j)%stor     !mm = m3/(10.*ha)
+          rto =  (wdraw_max / (10. * aqu_prm(j)%area_ha)) / max(aqu_d(j)%stor, 1.e-6)     !mm = m3/(10.*ha)
           rto = Min(1., rto)
           rto = Max(0., rto)
-          aqu_d(j)%stor = (1. - rto) * aqu_d(j)%stor
-          aqu_d(j)%no3_st = (1. - rto) * aqu_d(j)%no3_st
-          aqu_d(j)%minp = (1. - rto) * aqu_d(j)%minp
+          !! paddy-wallo bridge (H6b): compute the outflow BEFORE reducing storage
           outflo_om%flo = rto * aqu_d(j)%stor * 10. * aqu_prm(j)%area_ha
           outflo_om%no3 = rto * aqu_d(j)%no3_st * aqu_prm(j)%area_ha
           outflo_om%solp = rto * aqu_d(j)%minp * aqu_prm(j)%area_ha
+          aqu_d(j)%stor = (1. - rto) * aqu_d(j)%stor
+          aqu_d(j)%no3_st = (1. - rto) * aqu_d(j)%no3_st
+          aqu_d(j)%minp = (1. - rto) * aqu_d(j)%minp
         end if
         
       !! gwflow source
@@ -138,7 +148,7 @@
       pou(pou_num)%pod(pod_num)%fin = "y"
       
       !! add to total flow delivered and om withdrawal for the POU
-      poud_met(pou_num)%pod(pod_num)%deliv = pou(pou_num)%pod(pod_num)%deliv + outflo_om%flo
+      poud_met(pou_num)%pod(pod_num)%deliv = poud_met(pou_num)%pod(pod_num)%deliv + outflo_om%flo
       poud_met(pou_num)%duty_tot%deliv = poud_met(pou_num)%duty_tot%deliv + outflo_om%flo
       poud_om(pou_num)%pors = poud_om(pou_num)%pors + outflo_om
       

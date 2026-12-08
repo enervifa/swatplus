@@ -1,3 +1,8 @@
+!! ----------------------------------------------------------------------------
+!! Modified by Eliana (The University of Sydney), 2026-12-08: paddy <-> water allocation bridge v0.12
+!! (changes commented 'paddy-wallo' or 'w620'; full diff in git history).
+!! Original: SWAT+ 62.0.1, https://github.com/swat-model/swatplus, GNU LGPL 2.1.
+!! ----------------------------------------------------------------------------
       subroutine aqu_1d_control 
     
       use aquifer_module
@@ -15,6 +20,7 @@
       use cs_aquifer
       use ch_pesticide_module
       use water_allocation_module
+      use paddy_wallo_module, only : pw_pod_done
       
       implicit none
       
@@ -98,8 +104,17 @@
       aqu_d(iaq)%stor = aqu_d(iaq)%stor + aqu_d(iaq)%rchrg
       
       !! if channel is a POD, allocate water for users and adjust flow in channel accordingly
+      !! paddy-wallo bridge (H9): aquifer PODs are served at the start of the day in
+      !! wallo_start_day; only serve here if that has not happened
       if (aqu_prm(iaq)%wallo_pod > 0) then
-        call wallo_control (aqu_prm(iaq)%wallo_pod)
+        if (allocated(pw_pod_done)) then
+          if (.not. pw_pod_done(aqu_prm(iaq)%wallo_pod)) then
+            call wallo_control (aqu_prm(iaq)%wallo_pod)
+            pw_pod_done(aqu_prm(iaq)%wallo_pod) = .true.
+          end if
+        else
+          call wallo_control (aqu_prm(iaq)%wallo_pod)
+        end if
       end if
 
       !! compute groundwater depth from surface
@@ -157,7 +172,13 @@
       
       !! compute NO3 lost in the aquifer
       no3_init = aqu_d(iaq)%no3_st
-      aqu_d(iaq)%no3_st = aqu_d(iaq)%no3_st * aqu_prm(iaq)%nloss
+      !! paddy-wallo fix: with hl_no3n = 0, nloss = exp(-6.93) ~ 0.001, so no3_st shrinks
+      !! 1000x per day and underflows (SIGFPE with -ffpe-trap=underflow). Flush tiny stock to zero.
+      if (aqu_d(iaq)%no3_st > 1.e-6) then
+        aqu_d(iaq)%no3_st = aqu_d(iaq)%no3_st * aqu_prm(iaq)%nloss
+      else
+        aqu_d(iaq)%no3_st = 0.
+      end if
       aqu_d(iaq)%no3_loss = no3_init - aqu_d(iaq)%no3_st
       
       !! compute nitrate seepage out of aquifer

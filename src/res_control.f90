@@ -1,3 +1,8 @@
+!! ----------------------------------------------------------------------------
+!! Modified by Eliana (The University of Sydney), 2026-12-08: paddy <-> water allocation bridge v0.12
+!! (changes commented 'paddy-wallo' or 'w620'; full diff in git history).
+!! Original: SWAT+ 62.0.1, https://github.com/swat-model/swatplus, GNU LGPL 2.1.
+!! ----------------------------------------------------------------------------
       subroutine res_control (jres)
       
       use basin_module
@@ -9,6 +14,7 @@
       use conditional_module
       use water_body_module
       use constituent_mass_module  !! added nbs
+      use paddy_wallo_module, only : pw_pod_done
       
       implicit none
 
@@ -59,15 +65,25 @@
         res(jres) = res(jres) + ht1
 
         !! if channel is a POD, allocate water for users and adjust flow in channel accordingly
+        !! paddy-wallo bridge (H9): reservoir PODs are served at the start of the day in
+        !! wallo_start_day; only serve here if that has not happened
         if (res_ob(jres)%wallo_pod > 0) then
-          call wallo_control (res_ob(jres)%wallo_pod)
+          if (allocated(pw_pod_done)) then
+            if (.not. pw_pod_done(res_ob(jres)%wallo_pod)) then
+              call wallo_control (res_ob(jres)%wallo_pod)
+              pw_pod_done(res_ob(jres)%wallo_pod) = .true.
+            end if
+          else
+            call wallo_control (res_ob(jres)%wallo_pod)
+          end if
         end if
 
-        if (irrig_track_b == res_ob(jres)%irrig_track) then
-            daily_demand = 0
-        else
-            irrig_track_b = res_ob(jres)%irrig_track
+        !! paddy-wallo bridge: today's irrigation demand on THIS reservoir (summed over all
+        !! HRUs and transfers that draw on it). Was one tracker shared by all reservoirs.
+        if (res_ob(jres)%irrig_day == time%yrc * 1000 + time%day) then
             daily_demand = res_ob(jres)%d_irrig_day
+        else
+            daily_demand = 0
         end if
 
         !! Store values in daily inflow array for the month and reset if month has ended

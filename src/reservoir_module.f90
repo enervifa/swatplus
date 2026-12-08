@@ -1,3 +1,8 @@
+!! ----------------------------------------------------------------------------
+!! Modified by Eliana (The University of Sydney), 2026-12-08: paddy <-> water allocation bridge v0.12
+!! (changes commented 'paddy-wallo' or 'w620'; full diff in git history).
+!! Original: SWAT+ 62.0.1, https://github.com/swat-model/swatplus, GNU LGPL 2.1.
+!! ----------------------------------------------------------------------------
       module reservoir_module
     
       implicit none
@@ -47,6 +52,7 @@
         real, dimension(:), allocatable :: daily_demand_array       !m3     |Array to store daily irrigation demand for the month
         real :: d_irrig_day = 0.0                                   !m3     |Daily irrigation demand
         integer :: irrig_track = 0
+        integer :: irrig_day = 0                                    !yyyyddd|day d_irrig_day belongs to (paddy-wallo bridge)
       end type reservoir          
       type (reservoir), dimension(:),allocatable :: res_ob
       

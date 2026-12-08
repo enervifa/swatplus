@@ -1,3 +1,8 @@
+!! ----------------------------------------------------------------------------
+!! Modified by Eliana (The University of Sydney), 2026-12-08: paddy <-> water allocation bridge v0.12
+!! (changes commented 'paddy-wallo' or 'w620'; full diff in git history).
+!! Original: SWAT+ 62.0.1, https://github.com/swat-model/swatplus, GNU LGPL 2.1.
+!! ----------------------------------------------------------------------------
       subroutine sd_channel_control3
 
       use sd_channel_module
@@ -19,6 +24,7 @@
       use channel_velocity_module
       use water_allocation_module
       use maximum_data_module
+      use wallo620_module, only : w620_on, w620_channel
       use pesticide_data_module, only : pestdb  !! BUG FIX: needed for per-pesticide kd
       
       implicit none     
@@ -333,6 +339,8 @@
       if (sd_ch(ich)%wallo_pod > 0) then
         call wallo_control (sd_ch(ich)%wallo_pod)
       end if
+      !! 62.0.0 water allocation: transfers whose source is this channel (wallo620_module)
+      if (w620_on) call w620_channel (ich)
 
       !! set outflow hyd to ht2 after diverting water
       ob(icmd)%hd(1) = ht2

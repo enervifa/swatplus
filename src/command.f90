@@ -1,3 +1,8 @@
+!! ----------------------------------------------------------------------------
+!! Modified by Eliana (The University of Sydney), 2026-12-08: paddy <-> water allocation bridge v0.12
+!! (changes commented 'paddy-wallo' or 'w620'; full diff in git history).
+!! Original: SWAT+ 62.0.1, https://github.com/swat-model/swatplus, GNU LGPL 2.1.
+!! ----------------------------------------------------------------------------
       subroutine command
       
 !!    ~ ~ ~ PURPOSE ~ ~ ~
@@ -27,6 +32,8 @@
       use soil_module
       use recall_module
       use water_allocation_module
+      use paddy_wallo_module, only : paddy_wallo_write_day
+      use wallo620_module, only : w620_write_day
       implicit none
       
       external :: aqu_1d_control, aqu_cs_output, aqu_pesticide_output, aqu_salt_output, aquifer_output, &
@@ -456,6 +463,9 @@
         !! print amount treated and used
         call wallo_treat_output
         call wallo_use_output
+        !! paddy-wallo bridge (H10): daily demand/delivery per served HRU
+        call paddy_wallo_write_day
+        call w620_write_day
         
         !! print manure allocation output
         do iwro =1, db_mx%mallo_db

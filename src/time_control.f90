@@ -1,3 +1,8 @@
+!! ----------------------------------------------------------------------------
+!! Modified by Eliana (The University of Sydney), 2026-12-08: paddy <-> water allocation bridge v0.12
+!! (changes commented 'paddy-wallo' or 'w620'; full diff in git history).
+!! Original: SWAT+ 62.0.1, https://github.com/swat-model/swatplus, GNU LGPL 2.1.
+!! ----------------------------------------------------------------------------
       subroutine time_control
 
 !!    ~ ~ ~ PURPOSE ~ ~ ~
@@ -53,6 +58,8 @@
       use output_ls_pesticide_module
       use water_body_module
       use water_allocation_module
+      use paddy_wallo_module, only : paddy_wallo_start_of_day
+      use wallo620_module, only : w620_on, w620_start_day
       
       implicit none
       
@@ -242,10 +249,9 @@
           end if
           
           !! zero irrigation data here in case water allocation is used
-          irrig(:)%runoff = 0.
-          irrig(:)%applied = 0.
-          irrig(:)%eff = 0.
-          irrig(:)%demand = 0.
+          !! paddy-wallo bridge (H1): zeroes runoff/applied/demand but keeps eff and
+          !! frac_surq set by irrp/irr.ops, and applies yesterday's carry-over
+          call paddy_wallo_start_of_day
           
           !! zero sediment budget outputs for the day
           bsn_sedbud = bsn_sedbudz
@@ -254,6 +260,8 @@
               
           !! allocation at start of day - withdrawal from outside source, water tower and canals
           if (db_mx%wallo_pou > 0) call wallo_start_day
+          !! 62.0.0 water allocation: transfers up to the first one with a channel source
+          if (w620_on) call w620_start_day
 
           call command              !! command loop 
           

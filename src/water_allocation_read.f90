@@ -1,3 +1,8 @@
+!! ----------------------------------------------------------------------------
+!! Modified by Eliana (The University of Sydney), 2026-12-08: paddy <-> water allocation bridge v0.12
+!! (changes commented 'paddy-wallo' or 'w620'; full diff in git history).
+!! Original: SWAT+ 62.0.1, https://github.com/swat-model/swatplus, GNU LGPL 2.1.
+!! ----------------------------------------------------------------------------
       subroutine water_allocation_read
       
       use water_allocation_module
@@ -35,7 +40,8 @@
       
       !! read water allocation POU inputs
       inquire (file=in_wallo%pou, exist=i_exist)
-      if (.not. i_exist .or. in_wallo%pou /= "null") then
+      !! paddy-wallo bridge (H6c): read only when the file exists and is named (was .not. i_exist .or.)
+      if (i_exist .and. in_wallo%pou /= "null") then
       do 
         open (107,file=in_wallo%pou)
         read (107,*,iostat=eof) titldum
@@ -90,8 +96,9 @@
           
           !! read all POD input data
           do ipod = 1, ipods
+            !! paddy-wallo bridge (H6c): 5th field is the object number (typ_num), not num again
             read (107,*,iostat=eof) pp, pou(ipou)%pod(ipod)%num, pou(ipou)%pod(ipod)%name, pou(ipou)%pod(ipod)%typ, &
-                pou(ipou)%pod(ipod)%num, pou(ipou)%pod(ipod)%conv_typ, pou(ipou)%pod(ipod)%conv_num,            &
+                pou(ipou)%pod(ipod)%typ_num, pou(ipou)%pod(ipod)%conv_typ, pou(ipou)%pod(ipod)%conv_num,            &
                 pou(ipou)%pod(ipod)%dtbl_min, pou(ipou)%pod(ipod)%const_min, pou(ipou)%pod(ipod)%dtbl_wdraw,    &
                 pou(ipou)%pod(ipod)%ann_max, pou(ipou)%pod(ipod)%frac, pou(ipou)%pod(ipod)%comp
             if (eof < 0) exit
@@ -189,7 +196,7 @@
       
       !! read water allocation POD inputs
       inquire (file=in_wallo%pod, exist=i_exist)
-      if (.not. i_exist .or. in_wallo%pod /= "null") then
+      if (i_exist .and. in_wallo%pod /= "null") then
       do 
         open (107,file=in_wallo%pod)
         read (107,*,iostat=eof) titldum

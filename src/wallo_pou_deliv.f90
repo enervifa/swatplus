@@ -1,3 +1,8 @@
+!! ----------------------------------------------------------------------------
+!! Modified by Eliana (The University of Sydney), 2026-12-08: paddy <-> water allocation bridge v0.12
+!! (changes commented 'paddy-wallo' or 'w620'; full diff in git history).
+!! Original: SWAT+ 62.0.1, https://github.com/swat-model/swatplus, GNU LGPL 2.1.
+!! ----------------------------------------------------------------------------
       subroutine wallo_pou_deliv (ipou)
       
       use water_allocation_module
@@ -11,6 +16,7 @@
       use constituent_mass_module
       use organic_mineral_mass_module
       use soil_module
+      use paddy_wallo_module, only : paddy_wallo_distribute
       
       implicit none 
 
@@ -33,56 +39,11 @@
           !! irrigation transfer - set amount applied and runoff
           !! irrig(j)%demand,irrig(j)%applied, and irrig(j)%runoff are set in "irr_demand" action
           case ("irr")
-            water_avail = poud_om(ipou)%pods%flo
-            !! irrigate hru if amount water is available
-            do ird = 1, pou(ipou)%irr%hru_num
-              if (irrig(j)%demand < water_avail) then
-                  j = pou(ipou)%irr%hru(ihru)
-                  id = pou(ipou)%irr%dtbl_num(ihru)
-                  d_tbl => dtbl_lum(id)
-                  call conditions (j, id)
-                  !! irrig(j)%demand, applied, runoff (from decision table) for each hru
-                  call actions (j, iob, id)
-                  
-                  water_avail = water_avail - irrig(j)%demand
-                  
-                  !! reset days since last irrigation
-                  pcom(j)%days_irr = 1
-               
-                  !! add organics and minerals to the soil
-                  rto = irrig(j)%demand / poud_om(ipou)%pods%flo
-                  !no3 = rto * poud_om(ipou)%pods%no3
-                  !!add no3, nh4, solp, orgn, and orgp to soil1(j)
-                  
-                  !! rtb salt: irrigation salt mass accounting
-                  !if(cs_db%num_salts > 0) then
-                  !  jj = itrn !to avoid a compiler warning
-                  !  call salt_irrig(iwallo,jj,j)
-                  !endif
-                  
-                  !!rtb cs: irrigation constituent mass accounting
-                  !if(cs_db%num_cs > 0) then
-                  !  jj = itrn !to avoid a compiler warning
-                  !  call cs_irrig(iwallo,jj,j)
-                  !endif
-              
-                  !! add irrigation to yearly sum for dtbl conditioning jga6-25
-                  hru(j)%irr_yr = hru(j)%irr_yr + irrig(j)%applied
-            
-                  if (pco%mgtout == "y") then
-                    write (2612, *) j, time%yrc, time%mo, time%day_mo, "WATER ALLO", "IRRIGATE", phubase(j),  &
-                      pcom(j)%plcur(1)%phuacc, soil(j)%sw, pl_mass(j)%tot(1)%m, pl_mass(j)%rsd_tot%m,      &
-                      sol_sumno3(j), sol_sumsolp(j), irrig(j)%applied
-                  end if
-              else 
-                !! zero irrigation data if water is not available
-                irrig(j)%runoff = 0.
-                irrig(j)%applied = 0.
-                irrig(j)%eff = 0.
-                irrig(j)%demand = 0.
-              end if   !demand < available
-              
-            end do     !ird loop
+            !! paddy-wallo bridge (H5): share the water delivered to this POU among its
+            !! paddy and upland HRUs in proportion to demand (or paddies first), write it
+            !! to irrig(j), or carry it to tomorrow if the HRU already ran today.
+            !! Replaces a loop that used a stale hru index and never set irrig(j)%applied.
+            call paddy_wallo_distribute (ipou)
             
             !! divert flow into the channel in sd_channel_control3
             case ("cha")

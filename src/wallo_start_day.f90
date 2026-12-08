@@ -1,3 +1,8 @@
+!! ----------------------------------------------------------------------------
+!! Modified by Eliana (The University of Sydney), 2026-12-08: paddy <-> water allocation bridge v0.12
+!! (changes commented 'paddy-wallo' or 'w620'; full diff in git history).
+!! Original: SWAT+ 62.0.1, https://github.com/swat-model/swatplus, GNU LGPL 2.1.
+!! ----------------------------------------------------------------------------
       subroutine wallo_start_day
 
 !!    ~ ~ ~ PURPOSE ~ ~ ~
@@ -11,6 +16,7 @@
       use water_allocation_module
       use recall_module
       use hru_module
+      use paddy_wallo_module, only : paddy_wallo_pou_demand, pw_pod_done
       
       implicit none
       
@@ -46,6 +52,82 @@
           poud_om(ipou)%por(ipor) = hz
         end do
       end do   ! ipou = 1, db_mx%wallo_pou
+      !! paddy-wallo bridge (H2): duties are now set BEFORE any POD is served,
+      !! so outside-source, water-tower and unlimited PODs see today's duty
+      !! zero water allocation objects and set reset POU finishes to no
+      
+      !! set water allocation duty (right) and fractions from each POD and to each POR
+      do ipou = 1, db_mx%wallo_pou
+        !! zero water allocation objects and set reset POU finishes to "n"
+        pou(ipou)%fin = "n"
+        pou(ipou)%pod(:)%fin = "n"
+      
+        !! paddy-wallo bridge (H2): irrigation POU demand = sum of HRU demands (m3/day)
+        !! paddy HRUs -> ponding deficit; upland HRUs -> decision table irr_demand
+        !! (was: summed with a unit error, wrong hru index, then overwritten by rate_max)
+        pou(ipou)%demand = 0.
+        if (pou(ipou)%typ == "irr") then
+          pou(ipou)%demand = paddy_wallo_pou_demand (ipou)
+        else
+          !! if no dtbl, use the maximum rate every day
+          pou(ipou)%demand = pou(ipou)%rate_max * 86400. !convert to m3/s
+        end if
+        !! if decision table, use to set demand
+        if (pou(ipou)%dtbl_mx_num > 0) then
+          dmd_m3 = 0.          !! action wallo_dmd/irr_dmd adds pou(ipou)%demand (HRU sum)
+          id = pou(ipou)%dtbl_mx_num
+          d_tbl => dtbl_flo(id)
+          call conditions (j, id)
+          call actions (j, iob, id)
+          !! reset demand or duty for transfer object
+          pou(ipou)%demand = dmd_m3
+        end if
+        !! set max rate for the day - convert to m3/s (rate_max <= 0 means no cap)
+        if (pou(ipou)%rate_max > 0.) then
+          pou(ipou)%demand = Min(pou(ipou)%rate_max * 86400., pou(ipou)%demand)
+        end if
+        poud_met(ipou)%duty_tot%duty = pou(ipou)%demand
+        poud_met(ipou)%duty_tot%deliv = 0.
+        
+        !! compute POD (source) fractions if decision table is used for POD fractions 
+        if (pou(ipou)%dtbl_pod_fr_num > 0) then
+          id = pou(ipou)%dtbl_pod_fr_num
+          d_tbl => dtbl_flo(id)
+          call conditions (j, id)
+          call actions (j, iob, id)
+          !! reset source fractions for transfer object
+          do ipod = 1, pou(ipou)%pods
+            pou(ipou)%pod(ipod)%frac = trn_fr(ipod)
+            pou(ipou)%pod(ipod)%duty = trn_fr(ipod) * pou(ipou)%demand
+            poud_met(ipou)%pod(ipod)%duty = pou(ipou)%pod(ipod)%duty
+            poud_met(ipou)%pod(ipod)%deliv = 0.
+          end do
+        else
+          !! use input POD (source) fractions
+          do ipod = 1, pou(ipou)%pods
+            pou(ipou)%pod(ipod)%duty = pou(ipou)%pod(ipod)%frac * pou(ipou)%demand
+            poud_met(ipou)%pod(ipod)%duty = pou(ipou)%pod(ipod)%duty
+            poud_met(ipou)%pod(ipod)%deliv = 0.
+          end do
+        end if
+      
+        !! compute source fractions if decision table is used for POR fractions
+        if (pou(ipou)%dtbl_por_fr_num > 0) then 
+          id = pou(ipou)%dtbl_por_fr_num
+          j = ipou
+          iob = ipou
+          if (id > 0) then
+            d_tbl => dtbl_flo(id)
+            call conditions (j, id)
+            call actions (j, iob, id)
+            !! reset source fractions for transfer object
+            do ipor = 1, pou(ipou)%pors
+              pou(ipou)%por(ipor)%frac = trn_fr(ipor)
+            end do
+          end if
+        end if
+      
+      end do    !POU loop
       
       !! Outside Source Objects - POD Objects - typically measured flow or SWAT+ output
       do iosrc = 1, db_mx%out_src
@@ -122,86 +204,21 @@
         end if
       end do
           
-      !! zero water allocation objects and set reset POU finishes to no
-      
-      !! set water allocation duty (right) and fractions from each POD and to each POR
-      do ipou = 1, db_mx%wallo_pou
-        !! zero water allocation objects and set reset POU finishes to "n"
-        pou(ipou)%fin = "n"
-        pou(ipou)%pod(:)%fin = "n"
-      
-        !! need irrig(j) when irrigating for condition and setting POU demand in dtbl
-        pou(ipou)%demand = 0.
-        if (pou(ipou)%typ == "irr") then
-          do ihru = 1, pou(ipou)%irr%hru_num
-            j = pou(ipou)%irr%hru(ihru)
-            id = pou(ipou)%irr%dtbl_num(ihru)
-            d_tbl => dtbl_lum(id)
-            call conditions (j, id)
-            call actions (j, iob, id)
-            !! irrig(j)%demand, applied, runoff (from decision table) for each hru
-            !! reset demand or duty for transfer object - convert from mm to m3
-            pou(ipou)%demand = pou(ipou)%demand + irrig(j)%demand * hru(ihru)%area_ha * 10.
-            irrig(j)%demand = 0.
-          end do
-        end if
-     
-        !! if no dtbl, use the maximum rate every day
-        pou(ipou)%demand = pou(ipou)%rate_max * 86400. !convert to m3/s
-        !! if decision table, use to set demand
-        if (pou(ipou)%dtbl_mx_num > 0) then
-          dmd_m3 = 0.
-          id = pou(ipou)%dtbl_mx_num
-          d_tbl => dtbl_flo(id)
-          call conditions (j, id)
-          call actions (j, iob, id)
-          !! reset demand or duty for transfer object
-          pou(ipou)%demand = dmd_m3
-        end if
-        !! set max rate for the day - convert to m3/s
-        pou(ipou)%demand = Min(pou(ipou)%rate_max * 86400., pou(ipou)%demand)
-        poud_met(ipou)%duty_tot%duty = pou(ipou)%demand
-        poud_met(ipou)%duty_tot%deliv = 0.
-        
-        !! compute POD (source) fractions if decision table is used for POD fractions 
-        if (pou(ipou)%dtbl_pod_fr_num > 0) then
-          id = pou(ipou)%dtbl_pod_fr_num
-          d_tbl => dtbl_flo(id)
-          call conditions (j, id)
-          call actions (j, iob, id)
-          !! reset source fractions for transfer object
-          do ipod = 1, pou(ipou)%pods
-            pou(ipou)%pod(ipod)%frac = trn_fr(ipod)
-            pou(ipou)%pod(ipod)%duty = trn_fr(ipod) * pou(ipou)%demand
-            poud_met(ipou)%pod(ipod)%duty = pou(ipou)%pod(ipod)%duty
-            poud_met(ipou)%pod(ipod)%deliv = 0.
-          end do
-        else
-          !! use input POD (source) fractions
-          do ipod = 1, pou(ipou)%pods
-            pou(ipou)%pod(ipod)%duty = pou(ipou)%pod(ipod)%frac * pou(ipou)%demand
-            poud_met(ipou)%pod(ipod)%duty = pou(ipou)%pod(ipod)%duty
-            poud_met(ipou)%pod(ipod)%deliv = 0.
-          end do
-        end if
-      
-        !! compute source fractions if decision table is used for POR fractions
-        if (pou(ipou)%dtbl_por_fr_num > 0) then 
-          id = pou(ipou)%dtbl_por_fr_num
-          j = ipou
-          iob = ipou
-          if (id > 0) then
-            d_tbl => dtbl_flo(id)
-            call conditions (j, id)
-            call actions (j, iob, id)
-            !! reset source fractions for transfer object
-            do ipor = 1, pou(ipou)%pors
-              pou(ipou)%por(ipor)%frac = trn_fr(ipor)
-            end do
+
+      !! paddy-wallo bridge (H2/H9): serve storage PODs (reservoir, aquifer) at the start
+      !! of the day, from yesterday's storage, so delivered water is in irrig(j) before
+      !! the HRUs run. res_control/aqu_1d_control skip these PODs later in the day.
+      !! Channel PODs stay in the command loop (flowing water); late deliveries carry over.
+      do ipod = 1, db_mx%wallo_pod
+        if (pod(ipod)%typ == "res" .or. pod(ipod)%typ == "aqu") then
+          if (allocated(pw_pod_done)) then
+            if (.not. pw_pod_done(ipod)) then
+              call wallo_control(ipod)
+              pw_pod_done(ipod) = .true.
+            end if
           end if
         end if
-      
-      end do    !POU loop
+      end do
           
       return
       end subroutine wallo_start_day

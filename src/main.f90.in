@@ -1,3 +1,8 @@
+!! ----------------------------------------------------------------------------
+!! Modified by Eliana (The University of Sydney), 2026-12-08: paddy <-> water allocation bridge v0.12
+!! (changes commented 'paddy-wallo' or 'w620'; full diff in git history).
+!! Original: SWAT+ 62.0.1, https://github.com/swat-model/swatplus, GNU LGPL 2.1.
+!! ----------------------------------------------------------------------------
       program main
 
       use time_module
@@ -5,6 +10,8 @@
       use maximum_data_module
       use calibration_data_module
       use hru_module
+      use paddy_wallo_module, only : paddy_wallo_init
+      use wallo620_module, only : w620_on, w620_detect, w620_read, w620_link_bridge
 
       implicit none
       
@@ -112,7 +119,17 @@
       call water_pipe_read
       call water_canal_read
       call water_hru_irr_read
-      call water_allocation_read
+      !! water allocation: file.cio "water_rights" naming water_allocation.wro selects the
+      !! 62.0.0 transfer-object design (wallo620_module); otherwise the 62.0.1 POU/POD
+      !! files are read
+      call w620_detect
+      if (w620_on) then
+        call w620_read
+      else
+        call water_allocation_read
+      end if
+      call paddy_wallo_init           !! paddy <-> water allocation bridge (needs wet_read + wallo reads)
+      if (w620_on) call w620_link_bridge
       
       !! proc_cal runs before soil_nutcarb_init so calibration of init_seq,
       !! init_microb, init_slow and init_passive (and the other carbon.bsn

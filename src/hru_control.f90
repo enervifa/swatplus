@@ -1,3 +1,8 @@
+!! ----------------------------------------------------------------------------
+!! Modified by Eliana (The University of Sydney), 2026-12-08: paddy <-> water allocation bridge v0.12
+!! (changes commented 'paddy-wallo' or 'w620'; full diff in git history).
+!! Original: SWAT+ 62.0.1, https://github.com/swat-model/swatplus, GNU LGPL 2.1.
+!! ----------------------------------------------------------------------------
       subroutine hru_control
       
 !!    ~ ~ ~ PURPOSE ~ ~ ~
@@ -27,6 +32,7 @@
       use plant_data_module
       use mgt_operations_module
       use reservoir_module
+      use paddy_wallo_module, only : paddy_wallo_hru_done
       use output_landscape_module
       use output_ls_pesticide_module
       use time_module
@@ -323,6 +329,9 @@
         
         !! check wetland/paddy continuous irrigation Jaehak 2023
         !! manual irrigation on if ponding depth is lower than the threshold depth 
+        !! paddy-wallo bridge (H3/H7): for an HRU served by water allocation, wet_irrp only
+        !! reports demand; the water already sits in irrig(j)%applied and
+        !! wetland_control adds it to the pond below
         if (hru(j)%paddy_irr > 0) then
           if (wet_ob(j)%depth < hru(j)%irr_hmin / 1000.) then 
             call wet_irrp
@@ -890,6 +899,9 @@
 
       !! set hydrographs for direct routing or landscape unit
       call hru_hyds
+      
+      !! paddy-wallo bridge (H3): later deliveries today go to carry-over
+      call paddy_wallo_hru_done (j)
       
 !100   format (4i6,2i8,2x,a,40f12.3)
  

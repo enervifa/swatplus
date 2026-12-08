@@ -1,3 +1,8 @@
+!! ----------------------------------------------------------------------------
+!! Modified by Eliana (The University of Sydney), 2026-12-08: paddy <-> water allocation bridge v0.12
+!! (changes commented 'paddy-wallo' or 'w620'; full diff in git history).
+!! Original: SWAT+ 62.0.1, https://github.com/swat-model/swatplus, GNU LGPL 2.1.
+!! ----------------------------------------------------------------------------
       subroutine wet_irrp()
       !! this subroutine checks manual continuous irrigation (irrp) setting for wetland/paddy in the management.sch
       !! apply irrigation depth based on target ponding depth and the current depth
@@ -10,6 +15,7 @@
       use mgt_operations_module
       use hru_module, only : hru, ihru
       use climate_module
+      use paddy_wallo_module, only : pw_on, pw_served
       
       implicit none
       
@@ -26,6 +32,12 @@
       
       !! store initial values
       irrig(j)%demand = max(0., hru(j)%irr_hmax - wet_ob(j)%depth*1000. - w%precip) * wsa1 !m3
+      
+      !! paddy-wallo bridge (H7): an HRU served by water allocation gets its water from
+      !! the POD (already in irrig(j)%applied); report demand only, no source withdrawal
+      if (pw_on) then
+        if (pw_served(j)) return
+      end if
             
       rto = 0.
       if (.not. allocated(ob(j)%ru)) then 

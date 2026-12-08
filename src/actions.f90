@@ -1,3 +1,8 @@
+!! ----------------------------------------------------------------------------
+!! Modified by Eliana (The University of Sydney), 2026-12-08: paddy <-> water allocation bridge v0.12
+!! (changes commented 'paddy-wallo' or 'w620'; full diff in git history).
+!! Original: SWAT+ 62.0.1, https://github.com/swat-model/swatplus, GNU LGPL 2.1.
+!! ----------------------------------------------------------------------------
       subroutine actions (ob_cur, ob_num, idtbl)
       use conditional_module
       use climate_module
@@ -29,8 +34,12 @@
       use reservoir_data_module
       use manure_allocation_module
       use water_allocation_module
+      use paddy_wallo_module, only : pw_on, pw_served, pw_res_demand_add, pw_fired_today, pw_mark_fired
 
       implicit none
+
+      real :: pw_depth_mm = 0.        !mm  |ponded depth incl. today's delivered water (paddy-wallo bridge)
+      logical :: pw_skip = .false.    !    |HRU served by water allocation: demand only (paddy-wallo bridge)
       
       external :: cn2_init, cs_fert, curno, hru_fr_change, hru_lum_init, mgt_harvbiomass, mgt_harvgrain, &
                   mgt_harvresidue, mgt_harvtuber, mgt_killop, mgt_newtillmix, mgt_newtillmix_wet, &
@@ -132,10 +141,12 @@
               hru(j)%irr_hmax = d_tbl%act(iac)%const !mm target ponding depth
               hru(j)%irr_hmin = d_tbl%act(iac)%const2 !mm threshold ponding depth for irrigation
               
-              wet_ob(j)%depth = wet_ob(j)%depth + irrig(j)%applied / 1000. !mm irrigation by wro already happend for today Jaehak 2023
+              !! paddy-wallo bridge (H4): count water already delivered today without
+              !! changing the pond state (was: wet_ob(j)%depth = depth + applied/1000)
+              pw_depth_mm = wet_ob(j)%depth * 1000. + irrig(j)%applied !mm irrigation by wro already happend for today Jaehak 2023
 
-              if (wet_ob(j)%depth*1000.<hru(j)%irr_hmin) then
-                irrig(j)%demand = max(0.,d_tbl%act(iac)%const-wet_ob(j)%depth*1000.) * hru(j)%area_ha * 10.       ! m3 = mm * ha * 10.
+              if (pw_depth_mm < hru(j)%irr_hmin) then
+                irrig(j)%demand = max(0.,d_tbl%act(iac)%const - pw_depth_mm) * hru(j)%area_ha * 10.       ! m3 = mm * ha * 10.
               else
                 irrig(j)%demand = 0.
               endif
@@ -145,7 +156,13 @@
                 irrig(j)%demand = d_tbl%act(iac)%const * hru(j)%area_ha * 10.       ! m3 = mm * ha * 10.
             
                 !! if unlimited source, set irrigation applied directly to hru
-                if (d_tbl%act(iac)%file_pointer == "unlim") then
+                !! paddy-wallo bridge (H4): not for an HRU served by water allocation
+                pw_skip = .false.
+                if (pw_on) pw_skip = pw_served(j)
+                !! served HRU: request the same water, with this action's irr.ops efficiency
+                if (pw_skip .and. irrop > 0) call pw_mark_fired (j, irrig(j)%demand,          &
+                                                   irrop_db(irrop)%eff, irrop_db(irrop)%surq)
+                if (d_tbl%act(iac)%file_pointer == "unlim" .and. .not. pw_skip) then
                   irrig(j)%applied = irrop_db(irrop)%amt_mm * irrop_db(irrop)%eff * (1. - irrop_db(irrop)%surq)
                   irrig(j)%runoff = irrop_db(irrop)%amt_mm * irrop_db(irrop)%eff * irrop_db(irrop)%surq
 				  pcom(j)%days_irr = 1                                      ! reset days since last irrigation
@@ -175,9 +192,24 @@
             !select object type
             iob = d_tbl%act(iac)%ob_num
 
-            irrig(j)%demand = d_tbl%act(iac)%const * hru(j)%area_ha * 10.       ! m3 = mm * ha * 10.
-            res_ob(iob)%irrig_track = res_ob(iob)%irrig_track + 1               ! Tracker to update irrigation demand
-            res_ob(iob)%d_irrig_day = irrig(j)%demand
+            !! paddy-wallo bridge: a paddy downstream of the reservoir records its ponding
+            !! deficit (name 'ponding': const = target depth, const2 = threshold, mm), as
+            !! irr_demand does; other HRUs record const mm as before
+            if (d_tbl%act(iac)%name == 'ponding') then
+              hru(j)%irr_hmax = d_tbl%act(iac)%const
+              hru(j)%irr_hmin = d_tbl%act(iac)%const2
+              if (wet_ob(j)%depth * 1000. < hru(j)%irr_hmin) then
+                irrig(j)%demand = max(0., d_tbl%act(iac)%const - wet_ob(j)%depth * 1000.) * hru(j)%area_ha * 10.
+              else
+                irrig(j)%demand = 0.
+              end if
+            else
+              irrig(j)%demand = d_tbl%act(iac)%const * hru(j)%area_ha * 10.       ! m3 = mm * ha * 10.
+            end if
+            !! demand is only RECORDED (no withdrawal): the reservoir releases it to the river
+            !! (irr-h06) for irrigators downstream. Every HRU linked to the reservoir adds to
+            !! today's record (was: overwritten by the last HRU processed; HRU order is arbitrary)
+            call pw_res_demand_add (iob, irrig(j)%demand)
     
         ! reset maximum withdrawal or duty
         case ("duty_reset")
@@ -238,12 +270,64 @@
           end select
        
           !irrigate - hru action
+          !! irrigation demand for water allocation (restored from 62.0.0) - demand only;
+          !! water comes from the 62.0.0 transfer objects (wallo620_module) or the POUs
+          case ("irr_wallo")
+            ipl = 1
+            j = ob_cur                      ! hru number
+            if (d_tbl%act(iac)%name=='ponding') then !paddy irrigation
+              hru(j)%irr_hmax = d_tbl%act(iac)%const !mm
+              hru(j)%irr_hmin = d_tbl%act(iac)%const2 !mm
+              irrig(j)%demand = max(0.,d_tbl%act(iac)%const-wet_ob(j)%depth*1000.) * hru(j)%area_ha * 10.   ! m3
+            else
+              irrig(j)%demand = d_tbl%act(iac)%const * hru(j)%area_ha * 10.       ! m3 = mm * ha * 10.
+            end if
+            !! efficiency and runoff fraction of the irr.ops entry named in the action, as for
+            !! irrigate / irr_demand (else the delivered water would count as 100% efficient)
+            irrop = d_tbl%act_typ(iac)
+            if (pw_on .and. irrop > 0) then
+              if (pw_served(j)) call pw_mark_fired (j, irrig(j)%demand, irrop_db(irrop)%eff,   &
+                                                     irrop_db(irrop)%surq)
+            end if
+
           case ("irrigate")
             ipl = 1
             j = ob_cur      ! hru number 
             
+            !! paddy-wallo bridge (H4): an HRU served by water allocation only reports demand
+            !! here; water comes from its POD via wallo_pou_deliv -> paddy_wallo_distribute.
+            !! No source withdrawal, no applied water, no count against the yearly limit.
+            pw_skip = .false.
+            if (pw_on) pw_skip = pw_served(j)
+            if (pw_skip) then
+              !! same rule as the native branch below (yearly limit const2, amount, irr.ops
+              !! efficiency, counters) but the water is requested, not taken. The table runs
+              !! twice a day for a served HRU (bridge at start of day, schedule in hru_control):
+              !! fire at most once per day.
+              if (.not. pw_fired_today(j) .and.                                                  &
+                  pcom(j)%dtbl(idtbl)%num_actions(iac) <= Int(d_tbl%act(iac)%const2)) then
+                irrop = d_tbl%act_typ(iac)
+                if (d_tbl%act(iac)%name=='ponding') then !paddy irrigation
+                  hru(j)%irr_hmax = d_tbl%act(iac)%const !mm
+                  hru(j)%irr_hmin = d_tbl%act(iac)%const2 !mm
+                  irrig(j)%demand = max(0.,d_tbl%act(iac)%const-wet_ob(j)%depth*1000.) * hru(j)%area_ha * 10.  ! m3
+                else
+                  irrig(j)%demand = d_tbl%act(iac)%const * hru(j)%area_ha * 10.       ! m3 = mm * ha * 10.
+                end if
+                if (irrop > 0) then
+                  call pw_mark_fired (j, irrig(j)%demand, irrop_db(irrop)%eff, irrop_db(irrop)%surq)
+                else
+                  call pw_mark_fired (j, irrig(j)%demand, -1., -1.)
+                end if
+                pcom(j)%dtbl(idtbl)%num_actions(iac) = pcom(j)%dtbl(idtbl)%num_actions(iac) + 1
+                pcom(j)%dtbl(idtbl)%days_act(iac) = 1
+                pcom(j)%days_irr = 1
+                if (iac > 1) pcom(j)%dtbl(idtbl)%days_act(iac-1) = 0
+              end if
+            end if
+            
             !! check number of applications per year
-            if (pcom(j)%dtbl(idtbl)%num_actions(iac) <= Int(d_tbl%act(iac)%const2)) then
+            if (.not. pw_skip .and. pcom(j)%dtbl(idtbl)%num_actions(iac) <= Int(d_tbl%act(iac)%const2)) then
             isrc = d_tbl%act(iac)%ob_num    ! source object type number
             irrop = d_tbl%act_typ(iac)      ! irrigation application type in irr.ops
 
@@ -759,11 +843,14 @@
             graze = grazeop_db(igr)
             call pl_graze
             
-              !if (pco%mgtout == "y") then
-              !  write (2612, *) j, time%yrc, time%mo, time%day_mo, "         ", "    GRAZE",         &
-              !    phubase(j), pcom(j)%plcur(ipl)%phuacc, soil(j)%sw,pl_mass(j)%tot(ipl)%m,        &
-              !    pl_mass(j)%rsd_tot%m, sol_sumno3(j), sol_sumsolp(j), grazeop_db(igr)%eat, grazeop_db(igr)%manure
-              !end if
+              !! paddy-wallo patch: grazing record in mgt_out.txt (was commented out, so grazing
+              !! could not be checked). op_var = bm_eat, var1 = man_amt (kg/ha/day, graze.ops)
+              if (pco%mgtout == "y") then
+                ipl = 1
+                write (2612, *) j, time%yrc, time%mo, time%day_mo, grazeop_db(igr)%name, "    GRAZE",  &
+                  phubase(j), pcom(j)%plcur(ipl)%phuacc, soil(j)%sw, pl_mass(j)%tot(ipl)%m,          &
+                  pl_mass(j)%rsd_tot%m, sol_sumno3(j), sol_sumsolp(j), grazeop_db(igr)%eat, grazeop_db(igr)%manure
+              end if
               pcom(j)%dtbl(idtbl)%num_actions(iac) = pcom(j)%dtbl(idtbl)%num_actions(iac) + 1
 
           !initiate growing season for hru_lte
