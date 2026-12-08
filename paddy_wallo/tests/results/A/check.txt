@@ -1,0 +1,8 @@
+# 2026-12-08 16:13  v0.13: swatplus-paddy-wallo-v0.13-gnu-win_amd64-Rel.exe  62.0.1: swatplus-62.0.1-gnu-win_amd64-Rel.exe
+
+Osu_1hru:
+  Osu_1hru_a: finished
+  Osu_1hru_b: finished
+PASS  Osu_1hru: 39 of 39 output files identical
+
+all identical

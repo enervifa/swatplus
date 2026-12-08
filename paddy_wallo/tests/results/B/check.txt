@@ -1,0 +1,51 @@
+# 2026-12-08 16:13  v0.13: swatplus-paddy-wallo-v0.13-gnu-win_amd64-Rel.exe  62.0.1: swatplus-62.0.1-gnu-win_amd64-Rel.exe
+
+PASS  T0 off_old: run finished
+PASS  T0 off_new: run finished
+INFO  T0 on_old: 62.0.1 with water allocation on STOPPED: Fortran runtime error: Index '8' of dimension 1 of array 'pcom%dtbl' above upper bound of 7
+PASS  T0 on_new: run finished
+PASS  T0 on_w620: run finished
+PASS  T0 short_new: run finished
+INFO  T0 d_backup_old: 62.0.1 with water allocation on STOPPED: Fortran runtime error: Index '8' of dimension 1 of array 'pcom%dtbl' above upper bound of 7
+PASS  T0 d_backup_new: run finished
+PASS  T0 d_split_new: run finished
+PASS  T0 d_backup_w620: run finished
+PASS  T1 allocation off: v0.13 identical to 62.0.1 (hru_wb_day.txt)
+PASS  T1 allocation off: v0.13 identical to 62.0.1 (reservoir_day.txt)
+PASS  T1 allocation off: v0.13 identical to 62.0.1 (aquifer_day.txt)
+PASS  T1 allocation off: v0.13 identical to 62.0.1 (hru_wb_yr.txt)
+PASS  T2 on_new: no unlimited paddy fills (0)
+PASS  T2 on_new: paddy water from the reservoir (292,198 m3)
+PASS  T2 on_new: upland water from the same reservoir (587,180 m3)
+PASS  T2 on_new: upland crop irrigated (4991.0 mm)
+PASS  T3 on_new: total delivered 879,378 m3 to the two HRUs
+PASS  T3 on_new: delivery never above demand (0 rows)
+PASS  T4 on_new: reservoir lower than with allocation off on 2383 of 4017 days
+PASS  T5 on_w620 (62.0.0 design): no unlimited paddy fills
+PASS  T5 on_w620: paddy 2917.0 mm and upland 4968.4 mm from the reservoir
+PASS  T6 short_new: less water when the reservoir keeps 60 % (7084 vs 7913 mm)
+PASS  T6 short_new: unmet demand on 406 HRU-days
+PASS  D1 d_backup_new: the well (backup) delivers water (160,406 m3 on 193 days)
+PASS  D1 d_backup_new: the well delivers only on days the reservoir is short (0 other days)
+PASS  D2 d_backup_new: delivered = reservoir + well every day (largest gap 0.000 m3)
+PASS  D2 d_backup_new: water given to the HRUs 909,560 m3 = reservoir 749,155 + well 160,406 m3
+PASS  D3 backup gives more water than the reservoir alone (8188 vs 7084 mm)
+PASS  D3 fewer HRU-days short with the well (0 vs 406)
+PASS  D4 d_backup_new: aquifer lower than with allocation off in 11 of 11 years
+PASS  D5 d_split_new: the well gives 30.6 % (set 30 %): reservoir 626,090, well 276,262 m3
+PASS  D6 d_backup_w620 (62.0.0 design): the well delivers too (reservoir 738,719, well 170,841 m3)
+
+Summary (printed years):
+                 run          paddy_irr_mm         upland_irr_mm  paddy_unlimited_fills        alloc_paddy_m3       alloc_upland_m3        hru_days_short       res_stor_end_m3
+             off_old                3064.0                   0.0                   714                     0                     0                     0                 29930
+             off_new                3064.0                   0.0                   714                     0                     0                     0                 29930
+              on_old                   0.0                   0.0                     1                     0                     0                     0                  None
+              on_new                2922.0                4991.0                     0                292198                587180                    90                 28050
+             on_w620                2917.0                4968.4                     0                291698                584517                    99                 28060
+           short_new                2473.0                4611.2                     0                247298                542500                   406                 29570
+        d_backup_old                   0.0                   0.0                     1                     0                     0                     0                  None
+        d_backup_new                3045.6                5142.5                     0                304560                605000                     0                 28020
+         d_split_new                3026.0                5097.9                     0                302603                599750                    25                 28870
+       d_backup_w620                3045.6                5142.5                     0                304560                605000                     0                 29470
+
+0 FAIL  -> all checks passed
